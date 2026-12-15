@@ -45,20 +45,24 @@ class ColumnCard:
             parts.append(" ".join(short_samples))
         return " | ".join(p for p in parts if p)
 
-    def prompt_line(self) -> str:
+    def ddl_line(self, is_last: bool) -> str:
         qcol = f"`{self.column}`" if re.search(r"[^a-zA-Z0-9_]", self.column) else self.column
-        tags = [self.col_type or "TEXT"]
+        parts = [f"  {qcol} {self.col_type or 'TEXT'}"]
         if self.is_pk:
-            tags.append("PK")
-        for t in self.fk_targets:
-            tags.append(f"FK->{t}")
-        line = f"  - {qcol} ({', '.join(tags)})"
-        if self.meaning:
-            line += f": {self.meaning}"
+            parts.append("PRIMARY KEY")
+        comma = "" if is_last else ","
+        hints = []
+        if self.fk_targets:
+            hints.append("FK->" + ",".join(self.fk_targets))
+        if self.human_name:
+            hints.append(self.human_name[:50])
+        elif self.meaning:
+            hints.append(self.meaning[:60])
         if self.samples:
-            vals = ", ".join(repr(s) for s in self.samples[:4])
-            line += f" | samples: [{vals}]"
-        return line
+            vals = ", ".join(repr(s) for s in self.samples[:2])
+            hints.append(f"e.g. {vals}")
+        comment = f"  -- {' | '.join(hints)}" if hints else ""
+        return " ".join(parts) + comma + comment
 
 
 def _tokenize(text: str) -> List[str]:
@@ -86,9 +90,9 @@ def _load_csv_descriptions(db_dir: str) -> Dict[Tuple[str, str], Tuple[str, str]
                 if hname:
                     parts.append(hname)
                 if cdesc and cdesc.lower() not in (orig.lower(), cname.lower()):
-                    parts.append(cdesc[:120])
+                    parts.append(cdesc[:80])
                 if vdesc and vdesc.lower() != "unuseful":
-                    parts.append(f"values: {vdesc[:120]}")
+                    parts.append(f"values: {vdesc[:70]}")
                 out[(table, orig.lower())] = (hname, "; ".join(parts))
     return out
 
@@ -128,19 +132,18 @@ class DatabaseIndex:
             cols = conn.execute(f'PRAGMA table_info("{tbl}")').fetchall()
             for _, col, ctype, _, _, pk in cols:
                 is_pk = bool(pk)
-                if is_pk or any(k in col.lower() for k in ("name", "title")):
+                if is_pk or any(k in col.lower() for k in ("name", "title", "date", "year")):
                     self.pk_fk_cols.add(f"{tbl}.{col}")
                 hname, meaning = descs.get((tbl.lower(), col.lower()), ("", ""))
                 samples = []
                 try:
                     rows = conn.execute(
-                        f'SELECT DISTINCT "{col}" FROM "{tbl}" WHERE "{col}" IS NOT NULL LIMIT 5'
+                        f'SELECT DISTINCT "{col}" FROM "{tbl}" WHERE "{col}" IS NOT NULL LIMIT 3'
                     ).fetchall()
-                    samples = [str(r[0])[:40] for r in rows]
+                    samples = [str(r[0])[:30] for r in rows]
                 except Exception:
                     pass
 
-                # Skip person/email/URL/ID columns from literal matching noise
                 col_low = col.lower()
                 skip_lit = any(k in col_low for k in ("email", "website", "phone", "ext", "lname", "fname", "url"))
                 if not skip_lit and ("TEXT" in (ctype or "").upper() or any(not s.replace(".", "", 1).isdigit() for s in samples)):
@@ -214,7 +217,7 @@ class DatabaseIndex:
         ranked = sorted(scored.items(), key=lambda x: x[1], reverse=True)
         return [k for k, _ in ranked[:top_n]]
 
-    def retrieve(self, question: str, evidence: str = "", top_k: int = 36) -> Tuple[str, List[str], List[Tuple[str, str]]]:
+    def retrieve(self, question: str, evidence: str = "", top_k: int = 44) -> Tuple[str, List[str], List[Tuple[str, str]]]:
         query = f"{question} {evidence}".strip()
         matched_vals = self.match_literals(question, evidence)
 
@@ -258,11 +261,10 @@ class DatabaseIndex:
         for c in selected:
             by_table.setdefault(c.table, []).append(c)
 
-        lines = []
+        blocks = []
         for tbl, cols in by_table.items():
             qtbl = f"`{tbl}`" if tbl.lower() in ("order", "group", "by") else tbl
-            lines.append(f"TABLE {qtbl}:")
-            for c in cols:
-                lines.append(c.prompt_line())
-        schema_str = "\n".join(lines)
+            col_lines = [c.ddl_line(is_last=(i == len(cols) - 1)) for i, c in enumerate(cols)]
+            blocks.append(f"CREATE TABLE {qtbl} (\n" + "\n".join(col_lines) + "\n);")
+        schema_str = "\n\n".join(blocks)
         return schema_str, [c.full_name for c in selected], matched_vals
