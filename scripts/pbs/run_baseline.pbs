@@ -1,0 +1,15 @@
+#!/bin/sh
+#PBS -N verisql_base500
+#PBS -P scai
+#PBS -q scai_q
+#PBS -l select=1:ncpus=1:ngpus=1
+#PBS -l walltime=03:00:00
+#PBS -o outputs/pbs_baseline.out
+#PBS -e outputs/pbs_baseline.err
+
+cd $PBS_O_WORKDIR
+source $HOME/scratch/miniconda3/bin/activate
+conda activate verisql
+export PYTHONPATH=.
+
+python -u scripts/run_baseline.py > outputs/run.log 2>&1

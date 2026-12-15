@@ -1,0 +1,21 @@
+# Data & databases
+data/
+*.sqlite
+*.db
+*.zip
+
+# Model weights, caches, outputs & logs
+checkpoints/
+outputs/
+*.jsonl
+*.log
+*.safetensors
+*.bin
+*.pt
+
+# Python / env artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+*.egg-info/
