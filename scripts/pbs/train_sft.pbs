@@ -1,0 +1,17 @@
+#!/bin/sh
+#PBS -N verisql_sft
+#PBS -P scai
+#PBS -q scai_q
+#PBS -l select=1:ncpus=1:ngpus=1
+#PBS -l walltime=06:00:00
+#PBS -o outputs/pbs_sft.out
+#PBS -e outputs/pbs_sft.err
+
+cd $PBS_O_WORKDIR
+source $HOME/scratch/miniconda3/bin/activate
+conda activate verisql
+export PYTHONPATH=.
+export OMP_NUM_THREADS=1
+export TOKENIZERS_PARALLELISM=false
+
+python -u scripts/train_sft.py > outputs/train_sft.log 2>&1
