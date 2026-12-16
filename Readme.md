@@ -1,6 +1,4 @@
-cd ~/scratch/VeriSQL
 
-cat << 'EOF' > README.md
 # VeriSQL
 
 **Execution-Verified Natural Language to SQL (NL2SQL)** using hybrid schema retrieval, cell-value grounding, read-only AST sandboxing, and execution-feedback post-training.
