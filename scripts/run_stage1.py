@@ -1,4 +1,4 @@
-import argparse, json, os, re, time
+import argparse, gc, json, os, re, time
 from collections import defaultdict
 import torch
 from sentence_transformers import SentenceTransformer
@@ -6,6 +6,8 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 from src.eval.sandbox import execute_readonly
 from src.eval.metrics import execution_match
 from src.retrieval.schema_index import DatabaseIndex, E5_DEFAULT_PATH
+
+os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 
 def extract_sql(txt: str) -> str:
     txt = re.sub(r"<think>.*?</think>", "", txt, flags=re.S).strip()
@@ -33,17 +35,22 @@ def main():
     tok = AutoTokenizer.from_pretrained(args.model)
     model = AutoModelForCausalLM.from_pretrained(args.model, dtype=torch.bfloat16).to("cuda").eval()
 
-    indexes = {}
+    cur_db_id, cur_idx = None, None
+    seen_dbs = set()
     stats = defaultdict(lambda: {"n": 0, "pass": 0, "wrong": 0, "err": 0, "tokens": 0})
 
     with open(args.out, "w") as fout:
         for i, ex in enumerate(data):
             db_id = ex["db_id"]
             db_path = f"{args.db_root}/{db_id}/{db_id}.sqlite"
-            if db_id not in indexes:
-                indexes[db_id] = DatabaseIndex(db_path, emb)
+            if db_id != cur_db_id:
+                cur_idx = None
+                gc.collect()
+                cur_idx = DatabaseIndex(db_path, emb)
+                cur_db_id = db_id
+                seen_dbs.add(db_id)
 
-            schema_str, ret_cols, matched_vals = indexes[db_id].retrieve(
+            schema_str, ret_cols, matched_vals = cur_idx.retrieve(
                 ex["question"], ex.get("evidence", ""), top_k=args.top_k
             )
             hints = ", ".join(f"{c} = {repr(v)}" for c, v in matched_vals)
@@ -103,13 +110,14 @@ def main():
                 "tokens_in": n_tok,
                 "gen_ms": round(gen_ms, 1),
             }) + "\n")
+            fout.flush()
 
             if (i + 1) % 25 == 0 or (i + 1) == len(data):
                 s = stats["ALL"]
                 print(f"[{i+1:3d}/{len(data)}] Running EX: {s['pass']}/{s['n']} ({s['pass']/s['n']:.1%})", flush=True)
 
     print("\n=== STAGE 1 FINAL BREAKDOWN ===", flush=True)
-    for k in ["ALL", "simple", "moderate", "challenging"] + sorted(indexes.keys()):
+    for k in ["ALL", "simple", "moderate", "challenging"] + sorted(seen_dbs):
         if k in stats:
             s = stats[k]
             print(f"{k:26s} | n={s['n']:3d} | EX={s['pass']/s['n']:5.1%} | wrong={s['wrong']:3d} | err={s['err']:3d} | avg_tok={s['tokens']/s['n']:.0f}")
