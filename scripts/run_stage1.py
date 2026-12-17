@@ -2,6 +2,7 @@ import argparse, gc, json, os, re, time
 from collections import defaultdict
 import torch
 from sentence_transformers import SentenceTransformer
+from peft import PeftModel
 from transformers import AutoModelForCausalLM, AutoTokenizer
 from src.eval.sandbox import execute_readonly
 from src.eval.metrics import execution_match
@@ -24,6 +25,7 @@ def main():
     ap.add_argument("--embed_model", default=E5_DEFAULT_PATH)
     ap.add_argument("--out", default="outputs/stage1_v2_qwen3_8b_nothink.jsonl")
     ap.add_argument("--top_k", type=int, default=44)
+    ap.add_argument("--lora_dir", default="")
     args = ap.parse_args()
 
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
@@ -33,7 +35,11 @@ def main():
     emb = SentenceTransformer(args.embed_model, device="cpu")
     print(f"Loading {args.model} to CUDA...", flush=True)
     tok = AutoTokenizer.from_pretrained(args.model)
-    model = AutoModelForCausalLM.from_pretrained(args.model, dtype=torch.bfloat16).to("cuda").eval()
+    model = AutoModelForCausalLM.from_pretrained(args.model, dtype=torch.bfloat16, use_kernels=False).to("cuda")
+    if args.lora_dir:
+        print(f"Merging LoRA adapter {args.lora_dir}...", flush=True)
+        model = PeftModel.from_pretrained(model, args.lora_dir).merge_and_unload()
+    model.eval()
 
     cur_db_id, cur_idx = None, None
     seen_dbs = set()
