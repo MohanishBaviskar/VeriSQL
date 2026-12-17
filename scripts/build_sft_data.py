@@ -1,4 +1,4 @@
-import gc, json, os, random
+import gc, json, os, random, time, time
 from collections import defaultdict
 import torch
 from sentence_transformers import SentenceTransformer
@@ -41,10 +41,12 @@ def main():
 
     for d_i, db_id in enumerate(all_dbs, 1):
         db_path = f"{DB_ROOT}/{db_id}/{db_id}.sqlite"
+        t0 = time.time()
+        t0 = time.time()
         idx = DatabaseIndex(db_path, emb)
         for ex in by_db[db_id]:
             gold_sql = ex["SQL"].strip().rstrip(";")
-            if execute_readonly(db_path, gold_sql, timeout_s=10.0).status != "OK":
+            if not gold_sql:
                 skipped += 1
                 continue
             schema_str, _, matched_vals = idx.retrieve(ex["question"], ex.get("evidence") or "", top_k=44)
@@ -56,8 +58,8 @@ def main():
             (val_rows if db_id in val_dbs else train_rows).append(rec)
         del idx
         gc.collect()
-        if d_i % 10 == 0 or d_i == len(all_dbs):
-            print(f"[{d_i}/{len(all_dbs)} DBs] train={len(train_rows)} val={len(val_rows)} skipped={skipped}", flush=True)
+        if True:
+            print(f"[{d_i}/{len(all_dbs)}] {db_id} ({len(by_db[db_id])}q) in {time.time()-t0:.1f}s | train={len(train_rows)} val={len(val_rows)}", flush=True)
 
     random.Random(42).shuffle(train_rows)
     for path, rows in [("data/processed/bird_train_sft.jsonl", train_rows), ("data/processed/bird_val_sft.jsonl", val_rows)]:

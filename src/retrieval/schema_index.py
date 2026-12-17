@@ -138,7 +138,7 @@ class DatabaseIndex:
                 samples = []
                 try:
                     rows = conn.execute(
-                        f'SELECT DISTINCT "{col}" FROM "{tbl}" WHERE "{col}" IS NOT NULL LIMIT 3'
+                        f'SELECT DISTINCT "{col}" FROM (SELECT "{col}" FROM "{tbl}" LIMIT 5000) WHERE "{col}" IS NOT NULL LIMIT 3'
                     ).fetchall()
                     samples = [str(r[0])[:30] for r in rows]
                 except Exception:
@@ -149,8 +149,8 @@ class DatabaseIndex:
                 if not skip_lit and ("TEXT" in (ctype or "").upper() or any(not s.replace(".", "", 1).isdigit() for s in samples)):
                     try:
                         vals = conn.execute(
-                            f'SELECT DISTINCT "{col}" FROM "{tbl}" '
-                            f'WHERE typeof("{col}") = "text" AND length("{col}") BETWEEN 2 AND 60 LIMIT 15000'
+                            f'SELECT DISTINCT "{col}" FROM (SELECT "{col}" FROM "{tbl}" LIMIT 30000) '
+                            f'WHERE typeof("{col}") = "text" AND length("{col}") BETWEEN 2 AND 60 LIMIT 1500'
                         ).fetchall()
                         for (v,) in vals:
                             self.literals.append((f"{tbl}.{col}", v))
@@ -180,6 +180,11 @@ class DatabaseIndex:
         self.faiss_idx = faiss.IndexFlatIP(embs.shape[1])
         self.faiss_idx.add(embs)
         self.literal_strings = [v for _, v in self.literals]
+        self.trigram_idx = {}
+        for i, val in enumerate(self.literal_strings):
+            vl = val.lower()
+            for j in range(max(1, len(vl) - 2)):
+                self.trigram_idx.setdefault(vl[j:j+3], []).append(i)
 
     def match_literals(self, question: str, evidence: str = "", top_n: int = 8) -> List[Tuple[str, str]]:
         if not self.literals:
@@ -202,13 +207,22 @@ class DatabaseIndex:
                 if re.search(rf"\b{re.escape(v_low)}\b", q_low):
                     scored[(col_ref, val)] = 100.0
 
-        for p in sorted(phrases, key=len, reverse=True)[:18]:
+        for p in sorted(phrases, key=len, reverse=True)[:12]:
+            pl = p.lower()
+            counts = {}
+            for j in range(max(1, len(pl) - 2)):
+                for idx in self.trigram_idx.get(pl[j:j+3], ()):
+                    counts[idx] = counts.get(idx, 0) + 1
+            if not counts:
+                continue
+            cand_ids = sorted(counts, key=counts.get, reverse=True)[:150]
+            cand_strs = [self.literal_strings[idx] for idx in cand_ids]
             hits = process.extract(
-                p, self.literal_strings, scorer=fuzz.WRatio,
+                p, cand_strs, scorer=fuzz.WRatio,
                 processor=utils.default_process, limit=3, score_cutoff=88,
             )
-            for _, score, idx in hits:
-                key = self.literals[idx]
+            for _, score, pos in hits:
+                key = self.literals[cand_ids[pos]]
                 if len(key[1]) < 8 or key[1].lower() in STOPWORDS:
                     continue
                 if score > scored.get(key, 0.0):

@@ -16,7 +16,8 @@ def main():
     if tok.pad_token is None:
         tok.pad_token = tok.eos_token
 
-    model = AutoModelForCausalLM.from_pretrained(MODEL_DIR, dtype=torch.bfloat16)
+    model = AutoModelForCausalLM.from_pretrained(MODEL_DIR, dtype=torch.bfloat16, use_kernels=False)
+    model.use_kernels = False
     model.config.use_cache = False
 
     lora_cfg = LoraConfig(

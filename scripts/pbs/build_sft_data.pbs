@@ -3,7 +3,7 @@
 #PBS -P scai
 #PBS -q scai_q
 #PBS -l select=1:ncpus=1:ngpus=1
-#PBS -l walltime=01:00:00
+#PBS -l walltime=02:00:00
 #PBS -o outputs/pbs_prep.out
 #PBS -e outputs/pbs_prep.err
 
