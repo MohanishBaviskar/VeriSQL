@@ -25,6 +25,7 @@ def main():
     ap.add_argument("--embed_model", default=E5_DEFAULT_PATH)
     ap.add_argument("--out", default="outputs/stage1_v2_qwen3_8b_nothink.jsonl")
     ap.add_argument("--top_k", type=int, default=44)
+    ap.add_argument("--sft_dir", default="")
     ap.add_argument("--lora_dir", default="")
     args = ap.parse_args()
 
@@ -36,9 +37,10 @@ def main():
     print(f"Loading {args.model} to CUDA...", flush=True)
     tok = AutoTokenizer.from_pretrained(args.model)
     model = AutoModelForCausalLM.from_pretrained(args.model, dtype=torch.bfloat16, use_kernels=False).to("cuda")
-    if args.lora_dir:
-        print(f"Merging LoRA adapter {args.lora_dir}...", flush=True)
-        model = PeftModel.from_pretrained(model, args.lora_dir).merge_and_unload()
+    for ad in (args.sft_dir, args.lora_dir):
+        if ad:
+            print(f"Merging adapter {ad}...", flush=True)
+            model = PeftModel.from_pretrained(model, ad).merge_and_unload()
     model.eval()
 
     cur_db_id, cur_idx = None, None

@@ -1,0 +1,20 @@
+#!/bin/sh
+#PBS -N verisql_dpo_all
+#PBS -P scai
+#PBS -q scai_q
+#PBS -l select=1:ncpus=1:ngpus=1
+#PBS -l walltime=08:00:00
+#PBS -o outputs/pbs_dpo_all.out
+#PBS -e outputs/pbs_dpo_all.err
+
+cd $PBS_O_WORKDIR
+source $HOME/scratch/miniconda3/bin/activate
+conda activate verisql
+export PYTHONPATH=.
+export OMP_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export TOKENIZERS_PARALLELISM=false
+
+python -u scripts/mine_dpo_pairs.py > outputs/mine_dpo.log 2>&1 && \
+python -u scripts/train_dpo.py > outputs/train_dpo.log 2>&1 && \
+python -u scripts/run_stage1.py --sft_dir checkpoints/qwen3_8b_sft --lora_dir checkpoints/qwen3_8b_dpo --out outputs/stage2_dpo_qwen3_8b.jsonl > outputs/eval_dpo.log 2>&1
