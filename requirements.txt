@@ -1,0 +1,11 @@
+torch
+transformers
+peft
+sentence-transformers
+faiss-cpu
+rank-bm25
+rapidfuzz
+sqlglot
+fastapi
+uvicorn
+pydantic

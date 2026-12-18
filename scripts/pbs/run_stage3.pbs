@@ -1,0 +1,18 @@
+#!/bin/sh
+#PBS -N verisql_stage3
+#PBS -P scai
+#PBS -q scai_q
+#PBS -l select=1:ncpus=1:ngpus=1
+#PBS -l walltime=03:00:00
+#PBS -o outputs/pbs_stage3.out
+#PBS -e outputs/pbs_stage3.err
+
+cd $PBS_O_WORKDIR
+source $HOME/scratch/miniconda3/bin/activate
+conda activate verisql
+export PYTHONPATH=.
+export OMP_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export TOKENIZERS_PARALLELISM=false
+
+python -u scripts/run_stage3.py > outputs/stage3.log 2>&1
